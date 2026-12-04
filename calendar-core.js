@@ -77,7 +77,7 @@ export function validateWrite(input, today = todayMSK()) {
 
 export function statusAt(marks, person, cell) {
   const hour = cell % 24;
-  return marks[person]?.[cell] ?? (hour < 10 || hour === 23 ? 5 : 0);
+  return marks[person]?.[cell] ?? (hour < 10 ? 5 : 0);
 }
 
 export function validDuration(minutes) {

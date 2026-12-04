@@ -3,7 +3,7 @@ import {
   STATUSES as statuses, STATUS_ORDER as statusOrder, dayIndex, dateISO, todayMSK,
   clampDay, currentPeriod, statusAt as storedStatus, summarize as summarizeSlots,
   groupCount as countSlots, bestWindows, validDuration
-} from "./calendar-core.js?v=83268154e408";
+} from "./calendar-core.js?v=546b3d7d7159";
 
 (() => {
   const root = document.getElementById("november-calendars");
