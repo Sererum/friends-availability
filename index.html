@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Когда встречаемся?</title>
-<link rel="stylesheet" href="./calendar.css?v=218588428786">
-<script src="./calendar.js?v=7d9c0c6d0a42" defer></script>
+<link rel="stylesheet" href="./calendar.css?v=8ff03eab2295">
+<script type="module" src="./calendar.js?v=f81ee395d358"></script>
 </head>
 <body>
 <div id="november-calendars" data-api-origin="https://friends-november-calendar.mildcrest2.chatgpt.site" lang="ru">
   <div class="planner">
     <header class="top">
-    <p>13–30 ноября 2026 · МСК</p>
+    <p>Календарь до 31 декабря 2030 · МСК</p>
       <h2>Когда встречаемся?</h2>
       <div class="tabs" role="group" aria-label="Раздел календаря">
         <button type="button" data-section="mine" aria-pressed="true">Мой календарь</button>
@@ -33,10 +33,25 @@
         <h3 data-owner>Мой календарь</h3>
         <div class="people" data-people role="group" aria-label="Чей календарь показать" hidden></div>
       </div>
-      <div class="date-nav" data-date-controls>
-        <button type="button" data-step="-1" aria-label="Предыдущий день">‹</button>
-        <div class="date-strip" data-dates role="group" aria-label="Даты с 13 по 30 ноября"></div>
-        <button type="button" data-step="1" aria-label="Следующий день">›</button>
+      <div class="period-controls" data-date-controls>
+        <div class="period-presets" role="group" aria-label="Быстрый выбор периода">
+          <button type="button" data-preset="week">Текущая неделя</button>
+          <button type="button" data-preset="month">Текущий месяц</button>
+        </div>
+        <form class="period-form" data-period-form>
+          <label>С <input type="date" data-from required min="2026-11-13" max="2030-12-31"></label>
+          <label>По <input type="date" data-to required min="2026-11-13" max="2030-12-31"></label>
+          <button type="submit">Показать период</button>
+        </form>
+        <label class="day-limit">Максимум дней на экране
+          <input type="number" data-day-limit min="1" max="40" step="1" value="7" required>
+        </label>
+        <p data-range-label class="feedback"></p>
+        <div class="date-nav">
+          <button type="button" data-step="-1" aria-label="Предыдущие дни">‹</button>
+          <div class="date-strip" data-dates role="group" aria-label="Видимые даты"></div>
+          <button type="button" data-step="1" aria-label="Следующие дни">›</button>
+        </div>
       </div>
       <div class="quick-hours" data-quick-hours role="group" aria-label="Перейти к часу">
         <button type="button" data-jump="0">00:00</button><button type="button" data-jump="12">12:00</button><button type="button" data-jump="18">18:00</button>
@@ -51,8 +66,13 @@
         </div>
         <div class="windows" data-windows hidden>
           <div class="calendar-heading"><h3>Лучшие окна</h3>
-            <label>Длительность <select data-duration><option value="1">1 ч</option><option value="2" selected>2 ч</option><option value="3">3 ч</option></select></label>
+            <div class="duration-inputs" role="group" aria-label="Длительность встречи">
+              <label>Часы <input type="number" data-duration-hours min="0" max="24" step="1" value="2" required></label>
+              <label>Минуты <input type="number" data-duration-minutes min="0" max="59" step="1" value="0" required></label>
+            </div>
           </div>
+          <p class="feedback">До 24 ч. Начало по целым часам. Проверяем каждый затронутый час, включая следующий день.</p>
+          <p class="feedback" data-duration-error role="status"></p>
           <div class="filters">
             <label><input type="checkbox" data-moves checked> С переносами</label>
             <label><input type="checkbox" data-last-resort checked> С крайним случаем</label>
@@ -62,6 +82,14 @@
         </div>
       </div>
       <p class="feedback" data-feedback aria-live="polite"></p>
+      <dialog data-past-dialog>
+        <form method="dialog">
+          <h3>Дата уже прошла</h3>
+          <p>Выделение содержит прошедшие даты по московскому времени. Сохранить изменения для всего выделения?</p>
+          <button value="cancel">Отмена</button>
+          <button value="save">Сохранить изменения</button>
+        </form>
+      </dialog>
     </div>
   </div>
 </div>

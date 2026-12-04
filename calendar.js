@@ -1,3 +1,10 @@
+import {
+  FIRST_DATE, LAST_DATE, TOTAL_DAYS, MAX_VISIBLE_DAYS,
+  STATUSES as statuses, STATUS_ORDER as statusOrder, dayIndex, dateISO, todayMSK,
+  clampDay, currentPeriod, statusAt as storedStatus, summarize as summarizeSlots,
+  groupCount as countSlots, bestWindows, validDuration
+} from "./calendar-core.js?v=83268154e408";
+
 (() => {
   const root = document.getElementById("november-calendars");
   const find = key => root.querySelector("[data-" + key + "]");
@@ -10,7 +17,9 @@
   const windowsPane = find("windows");
   const details = find("details");
   const feedback = find("feedback");
-  const durationInput = find("duration");
+  const durationHours = find("duration-hours");
+  const durationMinutes = find("duration-minutes");
+  const limitInput = find("day-limit");
   const movesInput = find("moves");
   const lastResortInput = find("last-resort");
   const demoMode = root.hasAttribute("data-demo");
@@ -28,111 +37,108 @@
   let initialized = demoMode;
   const signin = find("signin");
   const sessionNote = find("session-note");
-  const statuses = [
-    {label:"Без отметки", symbol:"", cost:6},
-    {label:"Свободен", symbol:"✓", cost:0},
-    {label:"Перенесу", symbol:"↔", cost:1},
-    {label:"Крайний случай", symbol:"!", cost:3},
-    {label:"Не знаю", symbol:"?", cost:5},
-    {label:"Занят", symbol:"×", cost:10}
-  ];
-  const statusOrder = [5,3,2,4,1,0];
-  const statusFilters = {2:movesInput, 3:lastResortInput};
   const dayHours = 24;
-  const dates = Array.from({length:18}, (_, index) => {
-    const number = 13 + index;
-    const weekday = (5 + index) % 7;
-    return {number, weekday: ["Вс","Пн","Вт","Ср","Чт","Пт","Сб"][weekday], weekend: weekday === 0 || weekday === 6};
-  });
+  let today = todayMSK();
+  const initialPeriod = currentPeriod("month", today);
+  let loading = false;
+  let loadId = 0;
+  let writeRevision = 0;
+  let maxDays = 7;
   let columnCount = 1;
   function fittingDays() {
-    const fits = Math.floor((hoursPane.clientWidth - 64) / 128);
-    return mobile.matches ? 1 : Math.min(dates.length, Math.max(1, fits));
+    const fits = Math.floor((hoursPane.clientWidth - 60) / 132);
+    return mobile.matches ? 1 : Math.min(maxDays, Math.max(1, fits));
   }
-  const state = {section:"mine", person:-1, day:0, brush:1, start:10, duration:1, range:false, anchor:null};
+  const initialDay = Math.max(initialPeriod[0], Math.min(clampDay(dayIndex(today)), initialPeriod[1]));
+  const state = {
+    section:"mine", person:-1, day:initialDay, brush:1, start:initialDay * 24 + 10, duration:60,
+    range:false, anchor:null, from:initialPeriod[0], to:initialPeriod[1], mode:"month"
+  };
+  find("from").value = dateISO(state.from);
+  find("to").value = dateISO(state.to);
+  const dateFormatter = new Intl.DateTimeFormat("ru", {
+    timeZone:"UTC", weekday:"short", day:"numeric", month:"long", year:"numeric"
+  });
   function statusAt(person, index) {
-    const hour = index % dayHours;
-    return marks[person]?.[index] ?? (hour < 10 || hour === 23 ? 5 : 0);
+    return storedStatus(marks, person, index);
   }
   let drag = null;
   let ignoreClick = false;
 
-  function clock(hour) {
-    return String(hour).padStart(2, "0") + ":00";
+  function clock(minutes) {
+    return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
   }
 
   function dateLabel(day) {
-    return dates[day].weekday + ", " + dates[day].number + " ноября";
+    return dateFormatter.format(new Date(dateISO(day) + "T00:00:00Z"));
   }
 
-  function timeLabel(start, duration = 1) {
-    const hour = start % dayHours;
-    return dateLabel(Math.floor(start / dayHours)) + " · " + clock(hour) + "–" + clock(hour + duration);
+  function timeLabel(start, duration = 60) {
+    const firstDay = Math.floor(start / 24);
+    const firstMinute = start % 24 * 60;
+    const endMinute = firstMinute + duration;
+    const lastDay = firstDay + Math.floor(endMinute / 1440);
+    const end = lastDay === firstDay ? clock(endMinute) : dateLabel(lastDay) + " " + clock(endMinute % 1440);
+    return dateLabel(firstDay) + " · " + clock(firstMinute) + "–" + end;
   }
 
-  function worst(a, b) {
-    return statuses[a].cost >= statuses[b].cost ? a : b;
+  function filters() {
+    return {moves:movesInput.checked, lastResort:lastResortInput.checked, pending:find("pending").checked};
   }
 
   function summarize(start, duration) {
-    const slots = people.map((_, person) => Array.from({length:duration}, (_, hour) =>
-      statusAt(person, start + hour)));
-    const answers = slots.map(hours => hours.reduce(worst, 1));
-    const present = new Set(slots.flat());
-    return {
-      start, duration, answers, tone: statusOrder.find(status => present.has(status)) ?? 0,
-      free: answers.filter(s => s === 1).length,
-      present, slots,
-      pending: answers.filter(s => s === 0 || s === 4).length,
-      cost: answers.reduce((sum, s) => sum + statuses[s].cost, 0)
-    };
+    return summarizeSlots(marks, people.length, start, duration);
   }
 
   function cell(index, person) {
     const editable = state.section === "mine" && person >= 0;
     const group = person === -1;
-    const summary = group ? summarize(index, 1) : null;
+    const summary = group ? summarize(index, 60) : null;
     const status = group ? summary.tone : statusAt(person, index);
-    const selected = !editable && index >= state.start && index < state.start + state.duration;
+    const selected = !editable && index >= state.start && index < state.start + Math.ceil(state.duration / 60);
+    const past = Math.floor(index / 24) < dayIndex(today);
     const count = group ? groupCount(summary) : null;
     const mark = group ? count.number + "/" + people.length : statuses[status].symbol;
     const label = group ? count.label + " " + count.number + " из " + people.length :
       people[person] + " · " + statuses[status].label;
     return '<button type="button" ' + (editable ? 'data-edit' : 'data-slot') + '="' + index +
       '" data-person-cell="' + person + '" data-status="' + status + '"' +
+      (past ? ' data-past' : '') + (editable && (saving || loading) ? ' disabled' : '') +
       (editable ? (state.anchor === index ? ' data-preview' : '') : ' aria-pressed="' + selected + '"') +
-      ' aria-label="' + timeLabel(index) + ' · ' + label + '" title="' + label + '">' +
+      ' aria-label="' + timeLabel(index) + ' · ' + label + (past ? ' · Дата уже прошла' : '') + '" title="' + label + '">' +
       mark + '</button>';
   }
 
-  function groupCount({slots}) {
+  function groupCount(summary) {
     return {
-      number:slots.filter(hours => hours.every(status => status === 1 || statusFilters[status]?.checked)).length,
+      number:countSlots(summary, filters()),
       label:movesInput.checked || lastResortInput.checked ? "могут" : "свободны"
     };
   }
 
   function renderHours() {
-    if (!initialized || (state.section === "mine" && viewer < 0)) {
+    if (!initialized || loading || (state.section === "mine" && viewer < 0)) {
       hoursPane.innerHTML = "";
       find("period").textContent = "";
       calendar.hidden = true;
       return;
     }
     calendar.hidden = false;
-    columnCount = fittingDays();
+    columnCount = Math.min(fittingDays(), state.to - state.day + 1);
     const person = state.section === "mine" ? viewer : state.person;
-    const columns = dates.slice(state.day, state.day + columnCount);
-    const title = columns.length === 1 ? dateLabel(state.day) :
-      columns[0].number + "–" + columns.at(-1).number + " ноября";
+    const columns = Array.from({length:columnCount}, (_, offset) => state.day + offset);
+    const title = columns.length === 1 ? dateLabel(state.day) : dateLabel(state.day) + " — " + dateLabel(columns.at(-1));
     hoursPane.innerHTML = '<div class="hour-grid">' +
       '<span class="grid-label"></span>' +
-      columns.map(date => '<strong class="grid-label">' + date.weekday + ' ' + date.number + '</strong>').join('') +
+      columns.map(day => '<strong class="grid-label"' + (day < dayIndex(today) ? ' data-past' : '') + '>' +
+        new Intl.DateTimeFormat("ru", {timeZone:"UTC", weekday:"short", day:"numeric", month:"2-digit"})
+          .format(new Date(dateISO(day) + "T00:00:00Z")) + '</strong>').join('') +
       Array.from({length:dayHours}, (_, hour) => '<span class="hour-label" data-hour-row="' + hour +
-        '">' + clock(hour) + '</span>' + columns.map((_, day) => cell((state.day + day) * dayHours + hour, person)).join('')).join('') +
+        '">' + clock(hour * 60) + '</span>' + columns.map(day => cell(day * dayHours + hour, person)).join('')).join('') +
       '</div>';
     find("period").textContent = title;
     hoursPane.firstElementChild.style.setProperty("--columns", columns.length);
+    updateDates();
   }
 
   function scrollToHour(hour) {
@@ -141,16 +147,14 @@
   }
 
   function renderWindows() {
-    const visible = initialized && state.section === "group" && state.person === -1;
+    const visible = initialized && !loading && state.section === "group" && state.person === -1;
     if (!visible) return;
-    const duration = Number(durationInput.value);
-    const includePending = find("pending").checked;
-    const relevantDates = dates.slice(state.day, state.day + columnCount);
-    const windows = relevantDates.flatMap((_, offset) => Array.from({length:dayHours - duration + 1},
-      (_, hour) => summarize((state.day + offset) * dayHours + hour, duration)))
-      .filter(window => !window.present.has(5) && (movesInput.checked || !window.present.has(2)) &&
-        (lastResortInput.checked || !window.present.has(3)) && (includePending || !window.pending))
-      .sort((a, b) => a.pending - b.pending || b.free - a.free || a.cost - b.cost || a.start - b.start);
+    const duration = meetingDuration();
+    if (duration === null) {
+      find("results").innerHTML = "";
+      return;
+    }
+    const windows = bestWindows(marks, people.length, state.from, state.to, duration, filters(), today);
     find("results").innerHTML = windows.length ? '<ul class="window-list">' + windows.slice(0, 5).map(window => {
       const count = groupCount(window);
       const label = count.label[0].toUpperCase() + count.label.slice(1);
@@ -160,12 +164,21 @@
         timeLabel(window.start, duration) + '</strong><span>' + label + ' ' + count.number + '/' + people.length +
         toneLabel + '</span></button></li>';
     }).join('') +
-      '</ul><p class="feedback">Подходящих окон — ' + windows.length + '</p>' :
-      '<p class="feedback">На выбранные даты подходящих окон нет.</p>';
+      '</ul><p class="feedback">Подходящих будущих окон во всём выбранном периоде — ' + windows.length + '</p>' :
+      '<p class="feedback">В выбранном периоде подходящих будущих окон нет.</p>';
+  }
+
+  function meetingDuration() {
+    const hours = durationHours.valueAsNumber;
+    const minutes = durationMinutes.valueAsNumber;
+    const duration = hours * 60 + minutes;
+    const valid = durationHours.validity.valid && durationMinutes.validity.valid && validDuration(duration);
+    find("duration-error").textContent = valid ? "" : "Укажите длительность от 1 минуты до 24 часов, целые часы и минуты.";
+    return valid ? duration : null;
   }
 
   function renderDetails() {
-    if (!initialized || state.section === "mine") {
+    if (!initialized || loading || state.section === "mine") {
       details.innerHTML = "";
       return;
     }
@@ -191,18 +204,20 @@
   }
 
   function updateDates() {
-    for (const button of dateStrip.querySelectorAll("[data-date]")) {
-      const active = Number(button.dataset.date) === state.day;
-      button.setAttribute("aria-current", active ? "date" : "false");
-      if (active) {
-        const rect = button.getBoundingClientRect();
-        const strip = dateStrip.getBoundingClientRect();
-        if (rect.left < strip.left) dateStrip.scrollLeft += rect.left - strip.left - 3;
-        if (rect.right > strip.right) dateStrip.scrollLeft += rect.right - strip.right + 3;
-      }
-    }
-    root.querySelector('[data-step="-1"]').disabled = state.day === 0;
-    root.querySelector('[data-step="1"]').disabled = state.day === dates.length - 1;
+    const days = Array.from({length:Math.min(columnCount, state.to - state.day + 1)}, (_, offset) => state.day + offset);
+    dateStrip.innerHTML = days.map(day => {
+      const date = new Date(dateISO(day) + "T00:00:00Z");
+      const weekday = date.getUTCDay();
+      const short = new Intl.DateTimeFormat("ru", {timeZone:"UTC",weekday:"short"}).format(date);
+      return '<button type="button" data-date="' + day + '"' +
+        (weekday === 0 || weekday === 6 ? ' data-weekend' : '') + (day < dayIndex(today) ? ' data-past' : '') +
+        ' aria-current="' + (day === state.day ? 'date' : 'false') + '" aria-label="' + dateLabel(day) +
+        '"><span>' + short + '</span><strong>' + date.getUTCDate() + '</strong></button>';
+    }).join('');
+    root.querySelector('[data-step="-1"]').disabled = state.day === state.from;
+    root.querySelector('[data-step="1"]').disabled = state.day + columnCount > state.to;
+    find("range-label").textContent = dateLabel(state.from) + " — " + dateLabel(state.to) +
+      " · на экране " + Math.min(columnCount, state.to - state.day + 1) + " из " + (state.to - state.from + 1) + " дней";
   }
 
   function render() {
@@ -211,29 +226,30 @@
       const selected = section !== undefined ? section === state.section :
         person !== undefined ? Number(person) === state.person : Number(identityOption) === (identity >= 0 ? identity : viewer);
       button.setAttribute("aria-pressed", selected);
-      if (identityOption !== undefined) button.disabled = saving || signingIn;
+      if (identityOption !== undefined) button.disabled = saving || signingIn || loading;
     }
     signin.hidden = demoMode || identity < 0;
-    signin.querySelector("button").disabled = signingIn;
+    signin.querySelector("button").disabled = signingIn || loading;
     find("signout").hidden = demoMode || viewer < 0;
-    find("date-controls").hidden = !initialized || (state.section === "mine" && viewer < 0);
+    find("date-controls").hidden = !initialized;
     find("quick-hours").hidden = find("date-controls").hidden;
     peoplePicker.hidden = !initialized || state.section === "mine";
     owner.textContent = state.section === "mine" ? (viewer < 0 ? "" : "Мой календарь · " + people[viewer]) :
       state.person === -1 ? "Все участники" : "Календарь · " + people[state.person];
     updateDates();
     renderTools();
-    windowsPane.hidden = !initialized || state.section !== "group" || state.person !== -1;
+    windowsPane.hidden = !initialized || loading || state.section !== "group" || state.person !== -1;
     renderHours();
     renderWindows();
     renderDetails();
   }
 
   function setDay(day) {
-    if (day < 0 || day >= dates.length) return;
+    day = Math.max(state.from, Math.min(state.to, day));
+    if (state.day === day) return;
     state.day = day;
     state.start = day * dayHours + state.start % dayHours;
-    state.duration = 1;
+    state.duration = 60;
     state.anchor = null;
     feedback.textContent = "";
     render();
@@ -252,16 +268,34 @@
   }
 
   async function paint(a, b) {
-    if (viewer < 0 || saving) return;
+    if (viewer < 0 || saving || loading) return;
     const cells = rectangle(a, b);
     const status = state.brush;
     const participant = viewer;
     state.anchor = null;
+    saving = true;
+    writeRevision++;
+    render();
+    let confirmedPastDate;
+    if (cells.some(cell => Math.floor(cell / 24) < dayIndex(todayMSK()))) {
+      if (!await confirmPast()) {
+        saving = false;
+        feedback.textContent = "Изменения отменены.";
+        render();
+        return;
+      }
+      confirmedPastDate = todayMSK();
+    }
     if (!demoMode) {
-      saving = true;
-      render();
       try {
-        await request("/api/marks", "PUT", {cells, status, participant});
+        const payload = {cells, status, participant, confirmedPastDate};
+        try {
+          await request("/api/marks", "PUT", payload);
+        } catch (error) {
+          if (error.status !== 409 || !await confirmPast()) throw error;
+          payload.confirmedPastDate = error.today;
+          await request("/api/marks", "PUT", payload);
+        }
         for (const index of cells) marks[participant][index] = status;
       } catch (error) {
         feedback.textContent = error.message;
@@ -271,7 +305,10 @@
         render();
       }
     }
-    if (demoMode) for (const index of cells) marks[participant][index] = status;
+    if (demoMode) {
+      for (const index of cells) marks[participant][index] = status;
+      saving = false;
+    }
     feedback.textContent = (status === 0 ? "Отметки сняты" : statuses[status].label) + " · часов — " + cells.length;
     if (state.section === "mine") {
       renderHours();
@@ -279,17 +316,25 @@
     }
   }
 
+  function confirmPast() {
+    const dialog = find("past-dialog");
+    dialog.returnValue = "";
+    return new Promise(resolve => {
+      dialog.addEventListener("close", () => resolve(dialog.returnValue === "save"), {once:true});
+      dialog.showModal();
+    });
+  }
+
   function selectWindow(index, duration) {
     state.start = index;
     state.duration = duration;
+    const day = Math.floor(index / 24);
+    if (day < state.day || day >= state.day + columnCount) state.day = day;
     renderHours();
     renderDetails();
     renderWindows();
   }
 
-  dateStrip.innerHTML = dates.map((date, index) => '<button type="button" data-date="' + index +
-    '"' + (date.weekend ? ' data-weekend' : '') + ' aria-label="' + dateLabel(index) + '"><span>' + date.weekday +
-    '</span><strong>' + date.number + '</strong></button>').join('');
   function renderPeople() {
     const display = name => name.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     find("identity").innerHTML = people.map((name, index) =>
@@ -308,28 +353,81 @@
       ...(body === undefined ? {} : {body:JSON.stringify(body)})
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
+    if (!response.ok) {
+      const error = new Error(result.error);
+      error.status = response.status;
+      error.today = result.today;
+      throw error;
+    }
     return result;
   }
 
   async function load() {
+    const id = ++loadId;
+    const revision = writeRevision;
+    loading = true;
+    feedback.textContent = "Загружаем отметки выбранного периода…";
+    render();
     try {
-      const result = await request("/api/calendar");
+      const result = await request("/api/calendar?from=" + dateISO(state.from) + "&to=" + dateISO(state.to));
+      if (id !== loadId || revision !== writeRevision) return;
+      if (result.calendar?.version !== 2) throw new Error("Сервер пока не поддерживает новый диапазон дат.");
       people = result.people;
       marks = result.marks;
       viewer = result.viewer;
       initialized = true;
       sessionNote.textContent = viewer < 0 ? "Выберите своё имя и введите код приглашения." : "Вы отмечаете как " + people[viewer] + ".";
       renderPeople();
-      render();
+      feedback.textContent = "";
     } catch (error) {
-      sessionNote.textContent = "Календарь не загрузился. Обновите страницу.";
+      if (id !== loadId) return;
+      initialized = false;
+      sessionNote.textContent = "Календарь не загрузился. " + error.message;
+    } finally {
+      if (id === loadId) {
+        loading = false;
+        render();
+      }
     }
   }
 
+  function applyPeriod(from, to, mode) {
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to >= TOTAL_DAYS || from > to) {
+      feedback.textContent = "Выберите период с " + FIRST_DATE + " по " + LAST_DATE + ".";
+      return;
+    }
+    if (saving || signingIn) return;
+    state.from = from;
+    state.to = to;
+    state.mode = mode;
+    today = todayMSK();
+    state.day = mode === "custom" ? from : Math.max(from, Math.min(to, clampDay(dayIndex(today))));
+    state.start = state.day * 24 + 10;
+    state.duration = 60;
+    state.anchor = null;
+    drag = null;
+    find("from").value = dateISO(from);
+    find("to").value = dateISO(to);
+    if (demoMode) render();
+    else load();
+  }
+
+  find("period-form").addEventListener("submit", event => {
+    event.preventDefault();
+    applyPeriod(dayIndex(find("from").value), dayIndex(find("to").value), "custom");
+  });
+  limitInput.addEventListener("change", () => {
+    if (!limitInput.checkValidity()) {
+      limitInput.reportValidity();
+      return;
+    }
+    maxDays = Math.min(MAX_VISIBLE_DAYS, limitInput.valueAsNumber);
+    updateLayout();
+  });
+
   signin.addEventListener("submit", async event => {
     event.preventDefault();
-    if (identity < 0 || signingIn) return;
+    if (identity < 0 || signingIn || saving || loading) return;
     signingIn = true;
     render();
     const input = signin.elements.code;
@@ -356,8 +454,11 @@
     const button = event.target.closest("button");
     if (!button) return;
     const d = button.dataset;
-    if ("identityOption" in d) {
-      if (saving || signingIn) return;
+    if ("preset" in d) {
+      const [from, to] = currentPeriod(d.preset);
+      applyPeriod(from, to, d.preset);
+    } else if ("identityOption" in d) {
+      if (saving || signingIn || loading) return;
       identity = Number(d.identityOption);
       if (demoMode) {
         viewer = identity;
@@ -371,7 +472,7 @@
       render();
       if (!demoMode) signin.elements.code.focus();
     } else if ("signout" in d) {
-      if (!saving) signOut();
+      if (!saving && !loading && !signingIn) signOut();
     } else if ("jump" in d) {
       scrollToHour(Number(d.jump));
     } else if ("section" in d || "person" in d) {
@@ -380,10 +481,10 @@
       state.anchor = null;
       feedback.textContent = "";
       render();
-      if (!demoMode && state.section === "group" && !saving) refreshMarks();
+      if (!demoMode && state.section === "group" && !saving && !loading) refreshMarks();
     } else if ("step" in d || "date" in d) {
-      setDay("step" in d ? state.day + Number(d.step) : Number(d.date));
-      if (button.disabled) dateStrip.querySelector('[aria-current="date"]').focus({preventScroll:true});
+      if (saving || loading) return;
+      setDay("step" in d ? state.day + Number(d.step) * columnCount : Number(d.date));
     } else if ("brush" in d || "range" in d) {
       const selector = "brush" in d ? '[data-brush="' + d.brush + '"]' : "[data-range]";
       if ("brush" in d) state.brush = Number(d.brush);
@@ -394,7 +495,7 @@
       renderHours();
       tools.querySelector(selector).focus();
     } else if ("edit" in d) {
-      if (ignoreClick && event.detail !== 0) return;
+      if (saving || loading || ignoreClick && event.detail !== 0) return;
       const index = Number(d.edit);
       if (state.range && state.anchor === null) {
         state.anchor = index;
@@ -408,7 +509,9 @@
       const index = Number(ranked ? d.window : d.slot);
       const focus = ranked ? '[data-window="' + index + '"]' :
         '[data-slot="' + index + '"][data-person-cell="' + d.personCell + '"]';
-      selectWindow(index, ranked ? Number(durationInput.value) : 1);
+      const duration = ranked ? meetingDuration() : 60;
+      if (duration === null) return;
+      selectWindow(index, duration);
       if (ranked) scrollToHour(index % dayHours);
       root.querySelector(focus)?.focus({preventScroll:true});
     }
@@ -416,7 +519,7 @@
 
   hoursPane.addEventListener("pointerdown", event => {
     const button = event.target.closest("[data-edit]");
-    if (!button || state.range || event.pointerType !== "mouse" || event.button !== 0) return;
+    if (!button || saving || loading || state.range || event.pointerType !== "mouse" || event.button !== 0) return;
     const anchor = Number(button.dataset.edit);
     drag = {id:event.pointerId, anchor, end:anchor};
   });
@@ -459,18 +562,7 @@
     renderWindows();
   });
   async function refreshMarks() {
-    try {
-      const result = await request("/api/calendar");
-      if (saving || state.section !== "group") return;
-      marks = result.marks;
-      if (state.section === "group") {
-        renderHours();
-        renderWindows();
-        renderDetails();
-      }
-    } catch {
-      feedback.textContent = "Не удалось обновить общие отметки.";
-    }
+    if (!saving && !loading && state.section === "group") await load();
   }
 
   async function signOut() {
@@ -492,12 +584,12 @@
   }
 
   function updateLayout() {
-    const nextCount = fittingDays();
+    const nextCount = Math.min(fittingDays(), state.to - state.day + 1);
     if (calendar.hidden || columnCount === nextCount) return;
     const selectedDay = Math.floor(state.start / dayHours);
     if (selectedDay >= state.day + nextCount) {
       state.start = state.day * dayHours + state.start % dayHours;
-      state.duration = 1;
+      state.duration = 60;
     }
     state.anchor = null;
     drag = null;
@@ -505,6 +597,11 @@
   }
   new ResizeObserver(updateLayout).observe(hoursPane);
   mobile.addEventListener("change", updateLayout);
+  window.addEventListener("focus", () => {
+    if (saving || loading || today === todayMSK()) return;
+    today = todayMSK();
+    render();
+  });
   renderPeople();
   render();
   if (demoMode) {
