@@ -82,15 +82,20 @@
 #november-calendars .period-presets, #november-calendars .period-form,
 #november-calendars .duration-inputs { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 #november-calendars .period-controls { display: grid; gap: 10px; }
-#november-calendars .period-form label, #november-calendars .duration-inputs label,
-#november-calendars .day-limit { display: grid; gap: 3px; font-size: 14px; }
-#november-calendars .day-limit { justify-self: start; }
+#november-calendars .period-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+#november-calendars .period-form label, #november-calendars .day-limit {
+  display: flex; align-items: center; gap: 6px; font-size: 14px;
+}
+#november-calendars .period-form { align-items: center; }
+#november-calendars .period-presets { flex-shrink: 0; }
+#november-calendars .duration-inputs label { display: grid; gap: 3px; font-size: 14px; }
 #november-calendars input[type="date"], #november-calendars input[type="number"] {
   font: inherit; color: var(--ink); background: #fff; padding: 7px;
   border: 1px solid var(--line); border-radius: 7px; max-width: 100%; min-height: 40px;
 }
 #november-calendars input[type="number"] { width: 6rem; }
-#november-calendars .period-form input[type="date"] { min-width: 10rem; }
+#november-calendars .period-form input[type="date"] { width: 9.5rem; min-width: 0; }
+#november-calendars .day-limit input { width: 4rem; }
 #november-calendars dialog { max-width: min(440px, calc(100% - 24px)); border: 1px solid var(--line);
   border-radius: 14px; padding: 20px; color: var(--ink); background: #fff; }
 #november-calendars dialog::backdrop { background: #2b344580; }

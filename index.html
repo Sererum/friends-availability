@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Когда встречаемся?</title>
-<link rel="stylesheet" href="./calendar.css?v=8ff03eab2295">
+<link rel="stylesheet" href="./calendar.css?v=f5274abbfda2">
 <script type="module" src="./calendar.js?v=f81ee395d358"></script>
 </head>
 <body>
@@ -34,6 +34,7 @@
         <div class="people" data-people role="group" aria-label="Чей календарь показать" hidden></div>
       </div>
       <div class="period-controls" data-date-controls>
+        <div class="period-toolbar">
         <div class="period-presets" role="group" aria-label="Быстрый выбор периода">
           <button type="button" data-preset="week">Текущая неделя</button>
           <button type="button" data-preset="month">Текущий месяц</button>
@@ -46,6 +47,7 @@
         <label class="day-limit">Максимум дней на экране
           <input type="number" data-day-limit min="1" max="40" step="1" value="7" required>
         </label>
+        </div>
         <p data-range-label class="feedback"></p>
         <div class="date-nav">
           <button type="button" data-step="-1" aria-label="Предыдущие дни">‹</button>
